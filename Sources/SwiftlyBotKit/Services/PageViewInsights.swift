@@ -74,6 +74,8 @@ struct PageViewRanking: Sendable, Equatable {
     struct Row: Sendable, Equatable {
         let value: String
         let count: Int
+        /// Set when the ranking is per page.
+        var path: String?
     }
 
     var rows: [Row] = []
@@ -216,16 +218,37 @@ extension PageViewQueries {
         now: Date = Date()
     ) async throws -> PageViewRanking {
         var ranking = PageViewRanking()
+        if let firstDay = firstDay(for: range, now: now) {
+            ranking = try await self.ranking(dimension, firstDay: firstDay, lastDay: nil, siteKey: siteKey,
+                                             excluding: excluding, smallCellThreshold: smallCellThreshold)
+        }
         ranking.isDailyFallback = range.isHourly
-        guard let firstDay = firstDay(for: range, now: now) else { return ranking }
+        return ranking
+    }
+
+    /// The same from `firstDay` to `lastDay` (`yyyy-MM-dd`, both included;
+    /// no last day means up to now). `perPage` ranks each value per page.
+    func ranking(
+        _ dimension: PageViewDimension,
+        firstDay: String,
+        lastDay: String?,
+        siteKey: String?,
+        excluding: [String] = [],
+        smallCellThreshold: Int,
+        perPage: Bool = false,
+        limit: Int = PageViewQueries.rankingLimit
+    ) async throws -> PageViewRanking {
+        var ranking = PageViewRanking()
+        let columns = perPage ? "value, path" : "value"
         var query: SQLQueryString = """
-        SELECT value, SUM(views)::bigint AS n
+        SELECT \(unsafeRaw: columns), SUM(views)::bigint AS n
         FROM page_view_dimension_counts
         WHERE dimension = \(bind: dimension.rawValue) AND day >= \(bind: firstDay)::date
           AND NOT (value = ANY(\(bind: excluding)::text[]))
         """
+        if let lastDay { query += " AND day <= \(bind: lastDay)::date" }
         query += siteClause(siteKey)
-        query += " GROUP BY value ORDER BY n DESC, value"
+        query += " GROUP BY \(unsafeRaw: columns) ORDER BY n DESC, \(unsafeRaw: columns)"
         for row in try await database.raw(query).all() {
             guard let value = try? row.decode(column: "value", as: String.self),
                   let n = try? row.decode(column: "n", as: Int.self)
@@ -233,8 +256,9 @@ extension PageViewQueries {
             ranking.total += n
             if n < smallCellThreshold {
                 ranking.folded += n
-            } else if ranking.rows.count < Self.rankingLimit {
-                ranking.rows.append(.init(value: value, count: n))
+            } else if ranking.rows.count < limit {
+                ranking.rows.append(.init(value: value, count: n,
+                                          path: perPage ? try? row.decode(column: "path", as: String.self) : nil))
             } else {
                 ranking.folded += n
             }
@@ -247,14 +271,29 @@ extension PageViewQueries {
     /// so nothing is folded.
     func landingPages(range: BotDateRange, siteKey: String?, now: Date = Date()) async throws -> PageViewRanking {
         var ranking = PageViewRanking()
+        if let firstDay = firstDay(for: range, now: now) {
+            ranking = try await landingPages(firstDay: firstDay, lastDay: nil, siteKey: siteKey)
+        }
         ranking.isDailyFallback = range.isHourly
-        guard let firstDay = firstDay(for: range, now: now) else { return ranking }
+        return ranking
+    }
+
+    /// The same from `firstDay` to `lastDay`, as in
+    /// ``ranking(_:firstDay:lastDay:siteKey:excluding:smallCellThreshold:perPage:limit:)``.
+    func landingPages(
+        firstDay: String,
+        lastDay: String?,
+        siteKey: String?,
+        limit: Int = PageViewQueries.rankingLimit
+    ) async throws -> PageViewRanking {
+        var ranking = PageViewRanking()
         var query: SQLQueryString = """
         SELECT path, SUM(views)::bigint AS n
         FROM page_view_dimension_counts
         WHERE dimension = \(bind: PageViewDimension.previousPage.rawValue)
           AND value = \(bind: PageViewDimension.none) AND day >= \(bind: firstDay)::date
         """
+        if let lastDay { query += " AND day <= \(bind: lastDay)::date" }
         query += siteClause(siteKey)
         query += " GROUP BY path ORDER BY n DESC, path"
         for row in try await database.raw(query).all() {
@@ -262,7 +301,7 @@ extension PageViewQueries {
                   let n = try? row.decode(column: "n", as: Int.self)
             else { continue }
             ranking.total += n
-            if ranking.rows.count < Self.rankingLimit {
+            if ranking.rows.count < limit {
                 ranking.rows.append(.init(value: path, count: n))
             } else {
                 ranking.folded += n

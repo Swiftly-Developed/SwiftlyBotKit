@@ -61,6 +61,8 @@ breakdown is what this package records and shows.
 - CSV export from the dashboard: any date range, per day, ISO week or month,
   totals, or raw rows, for AI agents, AI referrals, people or all of them,
   broken down by site, page, agent, purpose, verification or assistant.
+- A read-only Swift query API with `Codable` results, for dashboards and
+  reports of your own.
 - Custom agents and referrer hosts can be added, and built-in ones
   reclassified, through configuration.
 
@@ -344,6 +346,32 @@ lines are the quarter-hour counters, the finest that is stored. IP hashes and
 user agents are never exported, and values a spreadsheet would run as a
 formula are escaped. Raw exports are streamed, so memory stays flat however
 long the period.
+
+## Building your own dashboard
+
+`BotKit.queries(on:)` returns the dashboard's numbers as `Codable` values, for
+pages and reports of your own. It only reads, and adds no routes.
+
+```swift
+let zone = TimeZone(identifier: "Europe/Brussels")!
+let yesterday = BotKitDay(Date(), in: zone).adding(days: -1)
+let period = try BotKitPeriod.day(yesterday, in: zone)
+
+let queries = try BotKit.queries(on: req.db)
+let totals = try await queries.agentTotals(in: period, siteKey: "website")
+let pages = try await queries.topPages(in: period, siteKey: "website", limit: 10)
+```
+
+A period is whole local days in a time zone; series are cut per quarter-hour,
+hour, day or as one total. The queries are `agentVisits`, `agentTotals`,
+`topAgents`, `referrals`, `pageViews`, `pageViewCounts`, `topPages`,
+`dimensionCounts` (referring hosts, `utm_` values, ...) and `landingPages`,
+each for one site or all of them.
+
+The privacy rules are the dashboard's: no IP address, IP hash or user agent is
+returned, and a dimension value with fewer views than the small cell threshold
+(5) is folded into one count instead of listed. See the *Building your own
+dashboard* article in the documentation.
 
 ## Configuration
 
