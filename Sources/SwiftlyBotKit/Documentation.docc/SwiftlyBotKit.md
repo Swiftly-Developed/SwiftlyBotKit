@@ -81,6 +81,11 @@ SwiftlyBotKit needs PostgreSQL at runtime. The package depends on Fluent and SQL
 
 - <doc:TheDashboard>
 - <doc:Exporting>
+- <doc:BuildingYourOwnDashboard>
+- ``BotKitQueries``
+- ``BotKitPeriod``
+- ``BotKitDay``
+- ``BotKitQueryError``
 - ``BotKitConfiguration/SignInPage``
 - ``SignInLogo``
 - ``SignInColors``

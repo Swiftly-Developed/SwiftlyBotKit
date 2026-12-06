@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A public, read-only query API for dashboards and reports of your own:
+  `BotKit.queries(on:smallCellThreshold:)` returns `BotKitQueries`, with
+  `agentVisits`, `agentTotals`, `topAgents`, `referrals`, `pageViews`,
+  `pageViewCounts`, `topPages`, `dimensionCounts` and `landingPages`, each for
+  a site key (or every site) over a `BotKitPeriod` of whole local days
+  (`BotKitDay`) in a time zone, cut per quarter-hour, hour, day or as one
+  total. Results are `Sendable` and `Codable`. No IP address, IP hash or user
+  agent is returned, and dimension values under the small cell threshold are
+  folded into one count, as on the dashboard. It runs the dashboard's and the
+  export's own queries, and adds no routes. See the new article *Building
+  your own dashboard*.
+
 ### Fixed
 
 - Reverting `CreateAIBotVisit` no longer fails when its table or enum types
